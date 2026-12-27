@@ -32,6 +32,7 @@ mod sticky; // S4
 mod tray; // S7a
 mod ui; // S7b
 mod unikey; // S2b
+mod update;
 mod wheel; // S1
 mod wheel_act; // S1
 mod wheel_math; // S1
@@ -91,6 +92,7 @@ fn main() {
         tray::set_hidden(true);
     }
     tray::init(h);
+    update::init(h);
     if cmd.config {
         win::post(h, app::WM_AS_OPENCONFIG, 0, 0);
     }
@@ -98,4 +100,5 @@ fn main() {
     win::message_loop();
     tray::remove(h);
     hooks::disable();
+    update::relaunch(cmd.multi);
 }

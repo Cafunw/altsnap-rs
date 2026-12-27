@@ -47,6 +47,10 @@ pub enum Req {
     /// Save the open Test Windows as zone layout `n` (asks first).
     SaveLayout(u8),
     CloseTestWindows,
+    /// `[General] AutoUpdate` (tray menu).
+    AutoUpdate(bool),
+    /// Shows how "Check for updates" ended, then restarts into the new version.
+    UpdateResult { text: String, restart: bool },
 }
 
 /// Wakes the UI window to drain the queue (S7 range of own-window messages).
@@ -79,6 +83,11 @@ pub fn request(r: Req) {
     } else if !q.running {
         q.running = std::thread::Builder::new().name("ui".into()).spawn(thread_main).is_ok();
     }
+}
+
+/// Any thread: a window or message box of the UI thread is open.
+pub fn busy() -> bool {
+    queue().running
 }
 
 /// Held for a UI thread's whole life: a new one waits until the previous one
@@ -137,6 +146,13 @@ fn handle(r: Req) {
         }
         Req::SaveLayout(n) => testwin::save_layout(n),
         Req::CloseTestWindows => testwin::close_all(),
+        Req::AutoUpdate(on) => write("General", "AutoUpdate", Some(if on { "1" } else { "0" })),
+        Req::UpdateResult { text, restart } => {
+            msg_box(Hwnd::NULL, &text, MB_ICONINFORMATION | MB_OK);
+            if restart {
+                crate::app::post(crate::update::restart);
+            }
+        }
     }
 }
 

@@ -53,7 +53,7 @@ lines; on conflict the integrator merges.
 | hook callbacks (`on_key`, `on_mouse`, on main) | block/pass decision; only message-free calls (GetWindowLongPtr, GetProp, IsZoomed, GetWindowRect, GetWindowText of another process, class name, OpenProcess for the exe name), PostMessage, SendInput (EndSendKey), atomics, SetTimer/KillTimer on the app window | SendMessage to another process (except `win::input::nc_hit_test` with its short timeout, S3), SetWindowPos/placement of foreign windows, file I/O, Shell_NotifyIcon, modal loops (menus): queue them with `app::post` |
 | **Worker** (`worker.rs`, mpsc) | everything that may block on another program: SetWindowPos, SetWindowPlacement, WM_GETMINMAXINFO, WM_SIZING, ShowWindow, SetForegroundWindow/BringWindowToTop, SetWindowLongPtr, enumerations with WM_GETICON, process ops, COM audio, SendInput of actions | wait for the main thread (only `app::post` / PostMessage to it); SendMessage to our own windows |
 | **UI** (S7b) | settings window, dialogs, finder, Test Windows, MessageBox, ShellExecute, ini/registry writes from the GUI. Started by the first `ui::request`, ends when its last window closes | touch `hooks::*` or `Config` (thread-locals of main); it posts `WM_AS_RELOAD` etc. |
-| short-lived threads | ini writes requested by the main thread (e.g. LayoutNumber), slow one-offs | live longer than the job |
+| short-lived threads | ini writes requested by the main thread (e.g. LayoutNumber), the update check and download (`update.rs`), slow one-offs | live longer than the job |
 
 No other long-lived thread. Keep allocations reused, no big statics, keep the
 `win::trim_working_set()` calls (worker `finish`, after tray menus).
@@ -344,7 +344,7 @@ owned and filled by its group, `Send + Sync`:
 | `kb` | `shortcuts::KbConf` (S6) | [KBShortcuts] (UsePtWindow + binding lines), Input Shrt0..ShrtZ |
 
 Not in Config (read on demand by S7 with `Ini`/`win::ini_get`): Language,
-Theme, MultipleInstances, AlwaysElevate, ProcessPriority. The GUI writes with
+AutoUpdate, Theme, MultipleInstances, AlwaysElevate, ProcessPriority. The GUI writes with
 `win::ini_set` and then posts `WM_AS_RELOAD`. Defaults = shipped dni values
 (`git show HEAD:AltSnap.dni`, UTF-16LE).
 
@@ -376,7 +376,7 @@ S6 0x60..0x6F, S2 0x70..0x7F, S1 0x80..0x8F, S3 0x90..0x9F, S7 0xA0..0xAF.
 ### App-window timers
 
 `TIMER_TRAY_RETRY = 1` (S7a), `TIMER_REHOOK = 2` (S3), `TIMER_GRAB = 4` (S3),
-`TIMER_ZONES = 5` (S5). Timers on a group's own windows are free.
+`TIMER_ZONES = 5` (S5), `TIMER_UPDATE = 6` (`update.rs`). Timers on a group's own windows are free.
 
 ### Window props (`win::Prop`)
 

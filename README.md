@@ -11,8 +11,18 @@ cargo build --release
 
 Çıktı: `target\release\AltSnap.exe` (~580 KB, tek dosya, DLL yok). Çalıştırınca sistem tepsisine yerleşir.
 
-- **Tepsi simgesi:** sol tık kapatır/açar, çift tık ayarları açar, orta tık `AltSnap.ini` dosyasını açar, sağ tık menüyü açar (ayarlar, bölgeler, Windows açılışında başlat, çıkış).
+- **Tepsi simgesi:** sol tık kapatır/açar, çift tık ayarları açar, orta tık `AltSnap.ini` dosyasını açar, sağ tık menüyü açar (ayarlar, bölgeler, güncelleme, çıkış).
+- **Windows açılışında başlatma:** Ayarlar > General > "Start AltSnap when logging on". Kayıt exe'nin o anki yolunu tutar: önce exe'yi kalıcı bir klasöre koyun, sonra açın.
 - **Ayarlar** önce exe'nin yanındaki, yoksa `%APPDATA%\AltSnap\AltSnap.ini` dosyasından okunur. Orijinal AltSnap'in ayar dosyası ve `Lang\*.ini` dil dosyaları olduğu gibi kullanılabilir.
+
+## Otomatik güncelleme
+
+AltSnap açıldıktan bir dakika sonra ve ardından 6 saatte bir bu deponun en son GitHub sürümüne bakar (çevrimdışıysa 15 dakikada bir yeniden dener). Yeni sürüm varsa `AltSnap.exe`'yi indirir, GitHub'ın verdiği SHA-256 ile doğrular ve çalışan exe'nin yerine koyar. Bilgisayar bir dakika boş kalınca (ayar penceresi kapalı ve AltSnap etkinken) yeni sürümle kendini yeniden başlatır.
+
+- **Tepsi menüsü:** "Check for updates" hemen denetler ve sonucu gösterir; "Automatic updates" otomatik güncellemeyi açar/kapatır (`[General] AutoUpdate=0`).
+- **Geri dönüş:** önceki sürüm, yenisi ilk denetimini yapana kadar `AltSnap.exe.old` olarak durur. Yeni sürüm açılmazsa bu dosyanın adını `AltSnap.exe` yapın.
+- **Sınır:** SHA-256 bozuk indirmeyi yakalar, ele geçirilmiş bir GitHub hesabını yakalamaz; exe imzalı değildir.
+- **Yeni sürüm yayımlamak için:** `Cargo.toml` ve `res/altsnap.rc` içindeki sürümü artırın, `vX.Y.Z` etiketiyle bir sürüm oluşturup `target\release\AltSnap.exe` dosyasını `AltSnap.exe` adıyla ekleyin.
 
 ## Neler var
 
@@ -50,7 +60,7 @@ cargo build --release
 - **Bellek güvenliği:** `unsafe` yalnızca [src/win/](src/win/mod.rs) içindeki ince Win32 sarmalayıcılarında; diğer bütün modüllerde `#![forbid(unsafe_code)]`.
 - **Kancalar hiç beklemez:** klavye/fare kancaları ana iş parçacığında çalışır; başka programı bekleyebilecek her iş işçi iş parçacığına gider. Ayar penceresi kendi iş parçacığında, yalnızca açıkken yaşar.
 - **Az bellek:** fare kancası yalnızca gerektiğinde takılır; COM ses, menüler ve ayar penceresi ihtiyaç anında yüklenir; `ole32` gecikmeli yüklenir; dil dosyaları yalnızca gerekirse okunur.
-- **Saf mantık ayrı ve testli:** yapışma, Aero, boyutlandırma, eylem ayrıştırma, bölgeler, tekerlek hesapları (148 birim testi).
+- **Saf mantık ayrı ve testli:** yapışma, Aero, boyutlandırma, eylem ayrıştırma, bölgeler, tekerlek hesapları (153 birim testi).
 
 ## Ölçümler (Windows 11, x64)
 

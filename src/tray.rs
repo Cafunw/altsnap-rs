@@ -6,7 +6,7 @@
 use crate::app::{TIMER_TRAY_RETRY, WM_TRAY};
 use crate::lang::{self, Sid};
 use crate::ui::{self, Req};
-use crate::{config, hooks, menus, win, zone_ui};
+use crate::{config, hooks, menus, update, win, zone_ui};
 use std::cell::Cell;
 use win::Hwnd;
 use windows_sys::Win32::UI::WindowsAndMessaging::{WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_RBUTTONUP, WM_TIMER};
@@ -19,6 +19,8 @@ const ID_CONFIG: u32 = 4;
 const ID_ABOUT: u32 = 5;
 const ID_OPENINI: u32 = 6;
 const ID_EXIT: u32 = 7;
+const ID_UPDATE: u32 = 8;
+const ID_AUTOUPDATE: u32 = 9;
 
 /// Index 0 off, 1 on, 2 suspended. Tooltips are not localized (C parity).
 const TIPS: [&str; 3] = ["AltSnap (Off)", "AltSnap (On)", "AltSnap (suspended)"];
@@ -106,6 +108,10 @@ pub fn set_hidden(hidden: bool) {
     }
 }
 
+pub fn is_hidden() -> bool {
+    T.get().hidden
+}
+
 /// (Re)loads the icons (`[General] Theme`) and shows them; WM_AS_RELOAD. Main thread.
 pub fn reload() {
     let mut t = T.get();
@@ -153,6 +159,7 @@ fn toggle() {
 fn menu(h: Hwnd) {
     let l = lang::current();
     let elevated = win::sys::is_elevated();
+    let auto_update = update::auto_on();
     let mut items = vec![
         (ID_TOGGLE, l.tr(if hooks::is_enabled() { Sid::MenuDisable } else { Sid::MenuEnable }), 0),
         (ID_HIDE, l.tr(Sid::MenuHideTray), 0),
@@ -161,6 +168,9 @@ fn menu(h: Hwnd) {
         (ID_CONFIG, l.tr(Sid::MenuConfigure), 0),
         (ID_ABOUT, l.tr(Sid::MenuAbout), 0),
         (ID_OPENINI, l.tr(Sid::MenuOpenIniFile), 0),
+        (0, "", 0),
+        (ID_UPDATE, l.tr(Sid::MenuCheckUpdate), 0),
+        (ID_AUTOUPDATE, l.tr(Sid::MenuAutoUpdate), if auto_update { win::MENU_CHECKED } else { 0 }),
     ];
     // Zone layouts own ids 100..=199 (CONTRACT.md 6).
     let zones = zone_ui::menu_items();
@@ -177,6 +187,8 @@ fn menu(h: Hwnd) {
         ID_CONFIG => ui::request(Req::OpenConfig(0)),
         ID_ABOUT => ui::request(Req::OpenConfig(5)),
         ID_OPENINI => ui::request(Req::OpenIni),
+        ID_UPDATE => update::check(true),
+        ID_AUTOUPDATE => ui::request(Req::AutoUpdate(!auto_update)),
         ID_EXIT => win::quit(),
         id @ 100..=199 => {
             zone_ui::on_menu(id);

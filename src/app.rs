@@ -48,6 +48,8 @@ pub const TIMER_REHOOK: usize = 2;
 pub const TIMER_GRAB: usize = 4;
 /// Free for the zones group if it needs one on the app window. S5.
 pub const TIMER_ZONES: usize = 5;
+/// Next update check, or the restart into an installed update (`update.rs`).
+pub const TIMER_UPDATE: usize = 6;
 
 // ------------------------------------------------------------ window classes
 
@@ -154,6 +156,7 @@ pub fn on_message(h: Hwnd, msg: u32, wp: usize, lp: isize) -> Option<isize> {
         .or_else(|| crate::menus::on_message(h, msg, wp, lp))
         .or_else(|| crate::zone_ui::on_message(h, msg, wp, lp))
         .or_else(|| crate::tray::on_message(h, msg, wp, lp))
+        .or_else(|| crate::update::on_message(h, msg, wp, lp))
 }
 
 #[cfg(test)]

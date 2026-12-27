@@ -14,6 +14,7 @@ pub mod audio; // S1
 pub mod hk; // S6
 pub mod input; // S3
 pub mod menu; // S2b
+pub mod net; // update
 pub mod overlay; // S4
 pub mod pinwin; // S2a
 pub mod process; // S2a
@@ -786,7 +787,35 @@ pub fn popup_menu(owner: Hwnd, items: &[(u32, &str, u32)]) -> u32 {
 /// open for the life of the process on purpose.
 pub fn single_instance() -> bool {
     let h = unsafe { CreateMutexW(null(), 0, w!("AltSnapRs-SingleInstance")) };
-    !h.is_null() && unsafe { GetLastError() } != ERROR_ALREADY_EXISTS
+    let first = !h.is_null() && unsafe { GetLastError() } != ERROR_ALREADY_EXISTS;
+    INSTANCE.store(h as isize, Relaxed);
+    first
+}
+static INSTANCE: AtomicIsize = AtomicIsize::new(0);
+
+/// Gives up the app window and the single-instance mutex, so a process started
+/// now runs instead of handing over to this one. Main thread, right before exit.
+pub fn release_instance() {
+    let (app, mutex) = (APP.swap(0, Relaxed), INSTANCE.swap(0, Relaxed));
+    // SAFETY: the window belongs to this thread and the mutex handle to this process; both are used only once.
+    unsafe {
+        if app != 0 {
+            DestroyWindow(Hwnd(app).raw());
+        }
+        if mutex != 0 {
+            CloseHandle(mutex as HANDLE);
+        }
+    }
+}
+
+/// Milliseconds since the last keyboard or mouse input of the session.
+pub fn idle_ms() -> u32 {
+    let mut i = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: i is a live out struct with its size set.
+    if unsafe { GetLastInputInfo(&mut i) } == 0 {
+        return 0;
+    }
+    tick().wrapping_sub(i.dwTime)
 }
 
 /// Physical pixel coordinates everywhere (Windows 10 1703+).

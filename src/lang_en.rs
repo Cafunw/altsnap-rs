@@ -1,9 +1,9 @@
 #![forbid(unsafe_code)]
-// Generated from AltSnap languages.h (LANGUAGE_MAP): 227 entries, in C order.
+// Generated from AltSnap languages.h (LANGUAGE_MAP): 227 entries, in C order, plus 5 of our own for the updater.
 // (ini key, en-US text, en-US tooltip). The C escapes used (\n, \r, \\) are valid Rust escapes.
 // Deliberate change from languages.h: the GeneralAutostart tooltip says HKCU (C has the typo KHCU).
 // The index of an entry is its string id (the C L10NIDX); a..z are the UniKey menu lists.
-pub const EN_US: [(&str, &str, Option<&str>); 227] = [
+pub const EN_US: [(&str, &str, Option<&str>); 232] = [
     ("Code", "en-US", None),
     ("LangEnglish", "English", None),
     ("Lang", "English", None),
@@ -14,6 +14,11 @@ pub const EN_US: [(&str, &str, Option<&str>); 227] = [
     ("MenuConfigure", "&Configure...", None),
     ("MenuAbout", "&About", None),
     ("MenuOpenIniFile", "&Open ini file", None),
+    ("MenuCheckUpdate", "Check for &updates", None),
+    ("MenuAutoUpdate", "Auto&matic updates", None),
+    ("UpdateCurrent", "AltSnap is up to date.", None),
+    ("UpdateInstalled", "The new version is installed. AltSnap restarts now.", None),
+    ("UpdateFailed", "Cannot update AltSnap:", None),
     ("MenuSaveZones", "&Save test windows as snap layout", None),
     ("MenuEmptyZone", "(empty)", None),
     ("MenuSnapLayout", "Snap layout &", None),
@@ -248,6 +253,11 @@ pub enum Sid {
     MenuConfigure,
     MenuAbout,
     MenuOpenIniFile,
+    MenuCheckUpdate,
+    MenuAutoUpdate,
+    UpdateCurrent,
+    UpdateInstalled,
+    UpdateFailed,
     MenuSaveZones,
     MenuEmptyZone,
     MenuSnapLayout,

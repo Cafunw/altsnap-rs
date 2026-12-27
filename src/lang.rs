@@ -1,5 +1,5 @@
 //! UI strings. English is built in (`lang_en.rs`, 227 strings from the C
-//! languages.h); a loaded language overrides it per string.
+//! languages.h and 5 of our own); a loaded language overrides it per string.
 //!
 //! Language files: `<exe dir>\Lang\*.ini` (UTF-16LE with BOM like C, UTF-8
 //! accepted), `[Translation]` `Code`, `LangEnglish`, `Lang`, `Author`, then
@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn english_table() {
-        assert_eq!(EN_US.len(), 227);
+        assert_eq!(EN_US.len(), 232);
         assert_eq!(tr(Sid::MenuExit), "E&xit");
         assert_eq!(Lang::english().tr(Sid::Code), "en-US");
         assert_eq!(EN_US[Sid::z as usize].0, "z");
