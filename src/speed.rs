@@ -1,5 +1,6 @@
 //! MoveRate / ResizeRate / RezTimer gating of mouse moves (hook side,
-//! `RateGate`) and the AeroMaxSpeed meter (worker side, `SpeedMeter`).
+//! `RateGate`), the frame pace of RezTimer 2 (`Pace`) and the AeroMaxSpeed
+//! meter (`SpeedMeter`), both worker side.
 #![forbid(unsafe_code)]
 
 use crate::geom::Pt;
@@ -15,9 +16,12 @@ pub struct RateGate {
 
 impl RateGate {
     /// `time`: MouseEvent::time; `rez`: MoveConfig::rez_timer; `rate`: move_rate or resize_rate.
-    /// RezTimer 1: only when the event time changed; 0: every `rate`-th event; 3: either.
+    /// RezTimer 1: only when the event time changed; 0: every `rate`-th event; 3: either;
+    /// 2: every event (the worker's `Pace` limits the frames).
     pub fn pass(&mut self, time: u32, rez: u8, rate: u8) -> bool {
-        let send = if rez == 1 {
+        let send = if rez == 2 {
+            true
+        } else if rez == 1 {
             let changed = time != self.last_time;
             self.last_time = time;
             changed
@@ -38,6 +42,32 @@ impl RateGate {
     /// A move was held back: the hook flushes `Move(prevpt)` before Finish.
     pub fn pending(&self) -> bool {
         self.pending
+    }
+}
+
+/// At most one frame per `frame` on average (zero: no limit), so a fast mouse
+/// does not make the target draw more often than the display shows.
+#[derive(Clone, Copy, Debug)]
+pub struct Pace {
+    frame: Duration,
+    next: Instant,
+}
+
+impl Pace {
+    pub fn new(frame: Duration, now: Instant) -> Self {
+        Pace { frame, next: now }
+    }
+    pub fn due(&self) -> Instant {
+        self.next
+    }
+    /// A frame may run now; books it. Up to one frame of delay is made up for:
+    /// else a 250 Hz mouse would get only 125 frames on a 170 Hz display.
+    pub fn take(&mut self, now: Instant) -> bool {
+        if now < self.next {
+            return false;
+        }
+        self.next = (self.next + self.frame).max(now);
+        true
     }
 }
 
@@ -102,6 +132,31 @@ mod tests {
         assert!(g.pass(31, 3, 4) && !g.pending());
         let mut g = RateGate::default();
         assert!(g.pass(1, 0, 0)); // rate 0 behaves as 1
+        let mut g = RateGate::default();
+        assert!((0..9).all(|_| g.pass(5, 2, 4)) && !g.pending()); // RezTimer 2: all of them
+    }
+
+    /// Frames per second for a mouse of `mouse` Hz on a display of `hz`.
+    fn paced(mouse: u32, hz: u32) -> usize {
+        let t0 = Instant::now();
+        let mut p = Pace::new(Duration::from_secs(1) / hz, t0);
+        (0..mouse).filter(|&i| p.take(t0 + Duration::from_secs(1) * i / mouse)).count()
+    }
+
+    #[test]
+    fn pace() {
+        assert_eq!(paced(125, 170), 125); // a slow mouse loses nothing
+        for mouse in [250, 500, 1000, 8000] {
+            assert!((169..=172).contains(&paced(mouse, 170)), "{mouse}: {}", paced(mouse, 170));
+        }
+        let t0 = Instant::now();
+        let mut p = Pace::new(Duration::from_millis(10), t0);
+        let late = t0 + Duration::from_secs(5);
+        assert!(p.take(t0) && !p.take(t0) && p.due() == t0 + Duration::from_millis(10));
+        // A long rest is not made up for with a burst.
+        assert!(p.take(late) && p.take(late) && !p.take(late));
+        let mut p = Pace::new(Duration::ZERO, t0);
+        assert!(p.take(t0) && p.take(t0) && p.take(t0));
     }
 
     #[test]

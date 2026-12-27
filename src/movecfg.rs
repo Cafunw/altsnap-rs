@@ -8,6 +8,7 @@
 use crate::blacklist::Blacklist;
 use crate::config::{hex_tokens, Ini};
 use crate::win::overlay::FrameStyle;
+use std::time::Duration;
 
 #[derive(Clone, Debug, Default)]
 pub struct MoveConfig {
@@ -24,9 +25,11 @@ pub struct MoveConfig {
     pub use_cursor: u8,
     /// IgnoreMinMaxInfo & 3: bit 0 system minimum, bit 1 system maximum.
     pub ignore_mmi: u8,
-    /// RezTimer after resolution (0, 1 or 3). Read by the hook's RateGate.
+    /// RezTimer after resolution (0, 1, 2 or 3). Read by the hook's RateGate.
     pub rez_timer: u8,
-    /// MoveRate / ResizeRate, >= 1: send one Move per N mouse events.
+    /// RezTimer 2: the shortest average time between two frames, one display refresh; else 0.
+    pub frame_time: Duration,
+    /// MoveRate / ResizeRate, >= 1: send one Move per N mouse events (RezTimer 0 and 3).
     pub move_rate: u8,
     pub resize_rate: u8,
     /// RefreshRate (ms slept after each window move); 0 whenever RezTimer != 0.
@@ -46,9 +49,15 @@ impl MoveConfig {
     /// "show window contents while dragging" setting (FullWin 2).
     pub fn from_ini(ini: &Ini, refresh_hz: impl Fn() -> u32, drag_full: impl FnOnce() -> bool) -> Self {
         let rez_timer = match ini.byte("Performance", "RezTimer", 2) {
-            2 => u8::from(refresh_hz() == 60),
             4 => if refresh_hz() == 60 { 1 } else { 3 },
             v => v,
+        };
+        // C fell back to RezTimer 0 above 60 Hz: with a 125 Hz mouse a window then moved
+        // only 62 and resized only 31 times a second.
+        let frame_time = if rez_timer == 2 {
+            Duration::from_secs(1) / match refresh_hz() { 0 | 1 => 60, hz => hz } // 0, 1: unknown
+        } else {
+            Duration::ZERO
         };
         let full_win = match ini.byte("Performance", "FullWin", 2) {
             0 => false,
@@ -74,6 +83,7 @@ impl MoveConfig {
             use_cursor: ini.byte("Advanced", "UseCursor", 1),
             ignore_mmi: ini.byte("Advanced", "IgnoreMinMaxInfo", 0) & 3,
             rez_timer,
+            frame_time,
             move_rate: ini.byte("Performance", "MoveRate", 2).max(1),
             resize_rate: ini.byte("Performance", "ResizeRate", 4).max(1),
             refresh_ms: if rez_timer != 0 { 0 } else { ini.byte("Performance", "RefreshRate", 0) },
@@ -100,7 +110,7 @@ mod tests {
     fn dni_defaults() {
         let c = cfg("", 144, true);
         assert_eq!((c.sticky, c.move_trans, c.auto_remax, c.aero_max_speed, c.aero_speed_tau), (0, 255, false, 65535, 64));
-        assert_eq!((c.use_cursor, c.ignore_mmi, c.rez_timer, c.move_rate, c.resize_rate, c.refresh_ms), (1, 0, 0, 2, 4, 0));
+        assert_eq!((c.use_cursor, c.ignore_mmi, c.rez_timer, c.move_rate, c.resize_rate, c.refresh_ms), (1, 0, 2, 2, 4, 0));
         assert!(c.frame.is_none() && !c.speed_on());
         assert!(c.ssizemove.matches("itunes.exe", "x", "iTunes"));
     }
@@ -108,8 +118,11 @@ mod tests {
     #[test]
     fn rez_timer_and_refresh() {
         let rez = |v: &str, hz| cfg(&format!("[Performance]\nRezTimer={v}\nRefreshRate=16\n"), hz, true);
-        assert_eq!(rez("2", 60).rez_timer, 1);
-        assert_eq!(rez("2", 144).rez_timer, 0);
+        for (hz, ms) in [(60, 16), (170, 5), (0, 16), (1, 16)] {
+            let c = rez("2", hz);
+            assert_eq!((c.rez_timer, c.refresh_ms, c.frame_time.as_millis()), (2, 0, ms));
+        }
+        assert!(["0", "1", "3", "4"].iter().all(|v| rez(v, 144).frame_time.is_zero()));
         assert_eq!(rez("4", 60).rez_timer, 1);
         assert_eq!(rez("4", 144).rez_timer, 3);
         assert_eq!((rez("1", 144).rez_timer, rez("1", 144).refresh_ms), (1, 0));

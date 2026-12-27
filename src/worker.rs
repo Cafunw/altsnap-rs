@@ -10,7 +10,7 @@ use crate::action::{Ac, Action, Ctx};
 use crate::config::Config;
 use crate::geom::*;
 use crate::mdi::{self, Mdi};
-use crate::speed::SpeedMeter;
+use crate::speed::{Pace, SpeedMeter};
 use crate::sticky::{self, Neighbor};
 use crate::win::{self, overlay, wm, Hwnd, Prop};
 use crate::{corner, feedback, movetrans, smart, zone_move, zone_ui, zones};
@@ -90,27 +90,34 @@ pub fn run(f: impl FnOnce() + Send + 'static) {
 fn work(rx: &Receiver<Cmd>) {
     let mut w = Worker::default();
     let mut pending = None;
+    // The latest Move, while its frame is not due yet (`Pace`).
+    let mut held: Option<(Pt, u8, bool)> = None;
     loop {
         let cmd = match pending.take() {
-            Some(c) => c,
+            Some(c) => Some(c),
             None => {
                 // The speed meter needs a wake-up every AeroSpeedTau while a drag runs.
-                let next = match w.speed_due() {
+                let due = w.speed_due().into_iter().chain(held.and_then(|_| w.frame_due())).min();
+                let next = match due {
                     Some(due) => rx.recv_timeout(due.saturating_duration_since(Instant::now())),
                     None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
                 };
                 match next {
-                    Ok(c) => c,
-                    Err(RecvTimeoutError::Timeout) => {
-                        w.speed_tick();
-                        continue;
-                    }
+                    Ok(c) => Some(c),
+                    Err(RecvTimeoutError::Timeout) => None,
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
             }
         };
+        // Anything else runs after the Moves sent before it.
+        if !matches!(cmd, None | Some(Cmd::Move { .. })) {
+            if let Some((pt, snap, shift)) = held.take() {
+                w.mouse_move(pt, snap, shift);
+            }
+        }
         match cmd {
-            Cmd::Move { mut pt, mut snap, mut shift } => {
+            None => {}
+            Some(Cmd::Move { mut pt, mut snap, mut shift }) => {
                 // Only the latest cursor position matters: drop stale ones.
                 while let Ok(next) = rx.try_recv() {
                     match next {
@@ -121,11 +128,11 @@ fn work(rx: &Receiver<Cmd>) {
                         }
                     }
                 }
-                w.mouse_move(pt, snap, shift);
+                held = Some((pt, snap, shift));
             }
-            Cmd::Start { hwnd, pt, action, conf, info } => w.start(hwnd, pt, action, conf, info),
-            Cmd::Finish { cancel, shift } => w.end(!cancel, shift),
-            Cmd::Click { button, pt, tick } => {
+            Some(Cmd::Start { hwnd, pt, action, conf, info }) => w.start(hwnd, pt, action, conf, info),
+            Some(Cmd::Finish { cancel, shift }) => w.end(!cancel, shift),
+            Some(Cmd::Click { button, pt, tick }) => {
                 // Queued behind a slow window move: the user has moved on, a late click would land elsewhere.
                 let p = win::cursor_pos();
                 let t = win::double_click_size();
@@ -133,13 +140,16 @@ fn work(rx: &Receiver<Cmd>) {
                     win::send_click(button);
                 }
             }
-            Cmd::Lock => {
+            Some(Cmd::Lock) => {
                 if let Some(s) = w.s.as_mut() {
                     s.lock();
                 }
             }
-            Cmd::MaxCombo { pt } => w.max_combo(pt),
-            Cmd::Run(f) => f(),
+            Some(Cmd::MaxCombo { pt }) => w.max_combo(pt),
+            Some(Cmd::Run(f)) => f(),
+        }
+        if let Some((pt, snap, shift)) = held.take_if(|_| w.take_frame()) {
+            w.mouse_move(pt, snap, shift);
         }
         // Commands can arrive faster than AeroSpeedTau.
         w.speed_tick();
@@ -560,6 +570,7 @@ struct Session {
     no_remax: bool,
     trans: Option<movetrans::Saved>,
     speed: Option<SpeedMeter>,
+    pace: Pace,
     b: Bufs,
 }
 
@@ -624,6 +635,7 @@ impl Worker {
             no_remax: false,
             trans,
             speed: mv.speed_on().then(|| SpeedMeter::new(mv.aero_speed_tau, mv.aero_max_speed, Instant::now(), pt)),
+            pace: Pace::new(mv.frame_time, Instant::now()),
             b: std::mem::take(&mut self.spare),
             conf,
         });
@@ -713,6 +725,16 @@ impl Worker {
             return;
         }
         s.frame(pt, snap, shift);
+    }
+
+    /// When the next frame of the drag may run.
+    fn frame_due(&self) -> Option<Instant> {
+        self.s.as_ref().map(|s| s.pace.due())
+    }
+
+    /// The next frame may run now (always without a drag: the Move is then dropped).
+    fn take_frame(&mut self) -> bool {
+        self.s.as_mut().is_none_or(|s| s.pace.take(Instant::now()))
     }
 
     fn speed_due(&self) -> Option<Instant> {
