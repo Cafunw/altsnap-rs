@@ -1,7 +1,8 @@
 //! UI strings. English is built in (`lang_en.rs`, 227 strings from the C
 //! languages.h and 5 of our own); a loaded language overrides it per string.
+//! Five more are compiled in (`BUILT_IN`), so the single exe and its updates speak them.
 //!
-//! Language files: `<exe dir>\Lang\*.ini` (UTF-16LE with BOM like C, UTF-8
+//! Language files: `assets\lang\*.ini` (compiled in) and `<exe dir>\Lang\*.ini` (UTF-16LE with BOM like C, UTF-8
 //! accepted), `[Translation]` `Code`, `LangEnglish`, `Lang`, `Author`, then
 //! `Key=Text`; `[ToolTips]` `Key=Tip`. Missing or empty keys stay English,
 //! per key (tooltips too: C left all tooltips empty without `[ToolTips]`).
@@ -96,7 +97,23 @@ pub fn tr(id: Sid) -> Cow<'static, str> {
 
 // ------------------------------------------------------------ loader
 
-/// A language the user can pick: built-in English first, then the files.
+/// Compiled-in language files, in the order of the settings window.
+const BUILT_IN: [&str; 5] = [
+    include_str!("../assets/lang/de-DE.ini"),
+    include_str!("../assets/lang/fr-FR.ini"),
+    include_str!("../assets/lang/it-IT.ini"),
+    include_str!("../assets/lang/pl-PL.ini"),
+    include_str!("../assets/lang/tr-TR.ini"),
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    English,
+    BuiltIn(&'static str),
+    File(PathBuf),
+}
+
+/// A language the user can pick: English first, then the compiled-in ones, then the files.
 #[derive(Debug, Clone)]
 pub struct LangInfo {
     pub code: String,
@@ -104,22 +121,32 @@ pub struct LangInfo {
     pub english: String,
     pub native: String,
     pub author: String,
-    /// None for the built-in English.
-    pub path: Option<PathBuf>,
+    pub source: Source,
 }
 
-/// English + every `<exe dir>\Lang\*.ini` with a `[Translation] Code`, in
-/// file-name order. Read once (a file added later needs a restart, C parity).
+/// English, the compiled-in languages and every `<exe dir>\Lang\*.ini` with a
+/// `[Translation] Code`, in file-name order; a file replaces the compiled-in
+/// language with its code. Read once (a file added later needs a restart, C parity).
 pub fn list() -> Arc<Vec<LangInfo>> {
     static LIST: OnceLock<Arc<Vec<LangInfo>>> = OnceLock::new();
     Arc::clone(LIST.get_or_init(|| {
         let en = |id: Sid| EN_US[id as usize].1.to_string();
-        let mut v = vec![LangInfo { code: en(Sid::Code), english: en(Sid::LangEnglish), native: en(Sid::Lang), author: en(Sid::Author), path: None }];
+        let mut v = vec![LangInfo { code: en(Sid::Code), english: en(Sid::LangEnglish), native: en(Sid::Lang), author: en(Sid::Author), source: Source::English }];
+        v.extend(BUILT_IN.iter().filter_map(|t| info(t, Source::BuiltIn(t))));
         if let Some(dir) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("Lang"))) {
-            v.extend(list_dir(&dir));
+            add_files(&mut v, list_dir(&dir));
         }
         Arc::new(v)
     }))
+}
+
+fn add_files(v: &mut Vec<LangInfo>, files: Vec<LangInfo>) {
+    for f in files {
+        match v.iter_mut().find(|l| matches!(l.source, Source::BuiltIn(_)) && l.code.eq_ignore_ascii_case(&f.code)) {
+            Some(l) => *l = f,
+            None => v.push(f),
+        }
+    }
 }
 
 fn list_dir(dir: &Path) -> Vec<LangInfo> {
@@ -131,10 +158,10 @@ fn list_dir(dir: &Path) -> Vec<LangInfo> {
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ini")))
         .collect();
     files.sort();
-    files.into_iter().filter_map(|p| info(&decode(&std::fs::read(&p).ok()?), p)).collect()
+    files.into_iter().filter_map(|p| info(&decode(&std::fs::read(&p).ok()?), Source::File(p))).collect()
 }
 
-fn info(text: &str, path: PathBuf) -> Option<LangInfo> {
+fn info(text: &str, source: Source) -> Option<LangInfo> {
     let (mut code, mut english, mut native, mut author) = (String::new(), String::new(), String::new(), String::new());
     for (_, k, v) in sections(text).filter(|(s, _, _)| s.eq_ignore_ascii_case("Translation")) {
         let dst = match k.to_ascii_lowercase().as_str() {
@@ -146,7 +173,7 @@ fn info(text: &str, path: PathBuf) -> Option<LangInfo> {
         };
         *dst = v.to_string();
     }
-    (!code.is_empty()).then_some(LangInfo { code, english, native, author, path: Some(path) })
+    (!code.is_empty()).then_some(LangInfo { code, english, native, author, source })
 }
 
 /// Exact code (case-insensitive), else the same primary language ("pt-PT" ->
@@ -166,7 +193,7 @@ pub fn auto_code() -> String {
 }
 
 /// Reads `[General] Language` (Auto, the default, = UI language) and loads
-/// the matching Lang\*.ini. Main thread (start-up, WM_AS_RELOAD) or the UI thread.
+/// the matching language. Main thread (start-up, WM_AS_RELOAD) or the UI thread.
 pub fn reload_from_ini() {
     let v = config::find_ini().and_then(|p| win::ini_get(&p, "General", "Language")).unwrap_or_default();
     let v = v.trim();
@@ -177,13 +204,17 @@ pub fn reload_from_ini() {
     }
     let list = list();
     let info = &list[pick(&code, &list)];
-    // Compare what was picked, not what was asked (a tr-TR UI without Lang\ must not
+    // Compare what was picked, not what was asked (a UI language nobody translated must not
     // reload English and relabel the settings window at every WM_AS_RELOAD).
     // shortcut: an edited file of the language in use is re-read only after a restart.
     if info.code.eq_ignore_ascii_case(&current().code) {
         return;
     }
-    set_current(info.path.as_deref().and_then(Lang::load).unwrap_or_else(Lang::english));
+    set_current(match &info.source {
+        Source::English => Lang::english(),
+        Source::BuiltIn(text) => Lang::from_text(text),
+        Source::File(p) => Lang::load(p).unwrap_or_else(Lang::english),
+    });
 }
 
 /// Bytes of a language file as text: UTF-16LE with BOM (git-autocrlf damage
@@ -324,7 +355,7 @@ mod tests {
 
     #[test]
     fn pick_language() {
-        let i = |code: &str| LangInfo { code: code.into(), english: String::new(), native: String::new(), author: String::new(), path: None };
+        let i = |code: &str| LangInfo { code: code.into(), english: String::new(), native: String::new(), author: String::new(), source: Source::English };
         let list = [i("en-US"), i("pt-BR"), i("tr-TR"), i("tr-TR")];
         assert_eq!(pick("tr-TR", &list), 2);
         assert_eq!(pick("TR-tr", &list), 2);
@@ -332,9 +363,36 @@ mod tests {
         assert_eq!(pick("en-GB", &list), 0);
         assert_eq!(pick("xx-YY", &list), 0);
         assert_eq!(pick("", &list), 0);
-        let hdr = info("[Translation]\nCode=fr-FR\nLangEnglish=French\nLang=Français\nAuthor=A\n", PathBuf::from("x.ini")).unwrap();
+        let hdr = info("[Translation]\nCode=fr-FR\nLangEnglish=French\nLang=Français\nAuthor=A\n", Source::English).unwrap();
         assert_eq!((hdr.code.as_str(), hdr.english.as_str(), hdr.native.as_str(), hdr.author.as_str()), ("fr-FR", "French", "Français", "A"));
-        assert!(info("[ToolTips]\nCode=fr-FR\n", PathBuf::new()).is_none());
+        assert!(info("[ToolTips]\nCode=fr-FR\n", Source::English).is_none());
+    }
+
+    #[test]
+    fn built_in_languages() {
+        let mut v: Vec<LangInfo> = BUILT_IN.iter().map(|t| info(t, Source::BuiltIn(t)).unwrap()).collect();
+        assert_eq!(v.iter().map(|l| l.code.as_str()).collect::<Vec<_>>(), ["de-DE", "fr-FR", "it-IT", "pl-PL", "tr-TR"]);
+        for (l, text) in v.iter().zip(BUILT_IN) {
+            assert!(!l.english.is_empty() && !l.native.is_empty() && !l.author.is_empty(), "{}", l.code);
+            let keys: Vec<&str> = sections(text).filter(|s| s.0 == "Translation").map(|s| s.1).collect();
+            for (i, k) in keys.iter().enumerate() {
+                assert!(EN_US.iter().any(|e| e.0 == *k) && !keys[..i].contains(k), "{}: unknown or double key {k}", l.code);
+            }
+            for (k, ..) in EN_US {
+                // The UniKey lists (one letter) and the blacklist syntax are the same everywhere.
+                assert!(k.len() == 1 || k == "BlacklistFormat" || keys.contains(&k), "{}: {k} is missing", l.code);
+            }
+            for (_, k, v) in sections(text).filter(|s| s.0 == "Translation" && s.1 != "MiscZoneTestWinHelp") {
+                assert!(v.matches('&').count() <= 1, "{}: {k} has two accelerators", l.code);
+            }
+            // "Snap layout &" gets the layout number appended.
+            assert!(Lang::from_text(text).tr(Sid::MenuSnapLayout).ends_with(" &"), "{}", l.code);
+            assert_eq!(Lang::from_text(text).tips.iter().flatten().count(), 5, "{}", l.code);
+        }
+        // A file with the same code replaces the compiled-in one; another code is added.
+        let file = |code: &str| info(&format!("[Translation]\nCode={code}\n"), Source::File("x.ini".into())).unwrap();
+        add_files(&mut v, vec![file("TR-tr"), file("ja-JP")]);
+        assert_eq!((v.len(), v[pick("tr-TR", &v)].source.clone()), (6, Source::File("x.ini".into())));
     }
 
     /// Every shipped language file (AltSnap's Lang folder next to the crate, or
@@ -357,7 +415,7 @@ mod tests {
         let files = list_dir(&dir);
         assert!(files.len() >= 19 || !dir.is_dir(), "{}", dir.display());
         for info in files {
-            let path = info.path.unwrap();
+            let Source::File(path) = info.source else { unreachable!() };
             let text = decode(&std::fs::read(&path).unwrap());
             let l = Lang::from_text(&text);
             assert_eq!(l.code, info.code, "{}", path.display());

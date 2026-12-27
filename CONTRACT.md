@@ -248,7 +248,7 @@ commit is posted like `place` does (bug #13).
 
 | Item | Thread |
 |---|---|
-| `movecfg::MoveConfig` fields read by S3: `use_cursor`, `rez_timer`, `move_rate`, `resize_rate`, `frame: Option<(FrameStyle, u32)>`, `ssizemove`; others: `sticky`, `move_trans`, `auto_remax`, `aero_max_speed`, `aero_speed_tau`, `ignore_mmi`, `refresh_ms`, `speed_on()` | |
+| `movecfg::MoveConfig` fields read by S3: `use_cursor`, `rez_timer` (2: the worker paces the frames, `frame_time`), `move_rate`, `resize_rate`, `frame: Option<(FrameStyle, u32)>`, `ssizemove`; others: `sticky`, `move_trans`, `auto_remax`, `aero_max_speed`, `aero_speed_tau`, `ignore_mmi`, `refresh_ms`, `speed_on()` | |
 | `win::wm::{responds(h, ms), ALIVE_MS, defer_positions, client_rect_screen, monitor_dpi, primary_refresh_hz, drag_full_windows, min_max_flags(h, ignore_mmi)}` (`responds` / `min_max_flags` send messages: W) | W / any |
 | `feedback::mul_div` (Win32 MulDiv rounding), `smart::snapped_list(me, mdi, c, out)` (SmartAero list, W), `sticky::*` | any / W |
 | `mdi::pick(hit, &Blacklist) -> (Hwnd, Option<Hwnd>)` (called by `gate::target`), `mdi::info(client) -> Option<Mdi>` | H / W |
@@ -741,6 +741,7 @@ Merged from groups ga, gb, gc, gd. Build, tests (148) and clippy `--all-targets`
 - B26: a list menu bound to a wheel slot builds as `Source::Mouse` (target's monitor, minimized windows included).
 - B27: `ole32.dll` is delay-loaded (`/DELAYLOAD`, `delayimp`), so it loads on first use, not at start-up.
 - B30: `lang::reload_from_ini` skips listing `Lang\*.ini` when the requested code is already current.
+- `lang::BUILT_IN` (`assets/lang/*.ini`, UTF-8) is compiled in, because the auto update replaces only the exe; a `Lang\*.ini` file with the same code replaces its built-in one. A new `Sid` needs a translation in each of them (test `built_in_languages`).
 - Pin follow-up (found live): a new pin waits up to `PENDING_MS` (10 s) for its owner to become topmost, because a busy owner applies the asynchronous change late; before, the pin removed itself and the window stayed topmost without an indicator. Live: main-thread latency stayed at 16 ms while the target was hung for 4 s; after it woke the window was topmost with its pin, and a second toggle removed both.
 
 ## 14. Live round 3 (volume, process actions, frozen windows)

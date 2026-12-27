@@ -9,11 +9,19 @@ Windows 10 1703 ve üstü içindir. XP/7 desteği bilerek bırakıldı.
 cargo build --release
 ```
 
-Çıktı: `target\release\AltSnap.exe` (~580 KB, tek dosya, DLL yok). Çalıştırınca sistem tepsisine yerleşir.
+Çıktı: `target\release\AltSnap.exe` (~640 KB, tek dosya, DLL yok). Çalıştırınca sistem tepsisine yerleşir.
 
 - **Tepsi simgesi:** sol tık kapatır/açar, çift tık ayarları açar, orta tık `AltSnap.ini` dosyasını açar, sağ tık menüyü açar (ayarlar, bölgeler, güncelleme, çıkış).
 - **Windows açılışında başlatma:** Ayarlar > General > "Start AltSnap when logging on". Kayıt exe'nin o anki yolunu tutar: önce exe'yi kalıcı bir klasöre koyun, sonra açın.
 - **Ayarlar** önce exe'nin yanındaki, yoksa `%APPDATA%\AltSnap\AltSnap.ini` dosyasından okunur. Orijinal AltSnap'in ayar dosyası ve `Lang\*.ini` dil dosyaları olduğu gibi kullanılabilir.
+
+## Diller
+
+Menüler ve ayarlar altı dilde: English, Deutsch, Français, Italiano, Polski, Türkçe. Hepsi exe'nin içindedir, ek dosya gerekmez.
+
+- **Seçim:** ilk açılışta Windows'un görüntü dili kullanılır, karşılığı yoksa İngilizce. Değiştirmek için: Ayarlar > General (Genel) > Language (Dil), ya da `AltSnap.ini` içinde `[General] Language=tr-TR` (`Auto`: Windows'unki).
+- **Başka diller:** AltSnap'in [`Lang\*.ini`](https://github.com/RamonUnch/AltSnap/tree/main/Lang) dosyalarını exe'nin yanındaki `Lang` klasörüne koyun. Aynı kodlu dosya, exe'nin içindekinin yerine geçer.
+- **Çeviriyi düzeltmek için:** [assets/lang/](assets/lang/) içindeki dosyayı (UTF-8) değiştirip yeniden derleyin.
 
 ## Otomatik güncelleme
 
@@ -60,7 +68,7 @@ AltSnap açıldıktan bir dakika sonra ve ardından 6 saatte bir bu deponun en s
 - **Bellek güvenliği:** `unsafe` yalnızca [src/win/](src/win/mod.rs) içindeki ince Win32 sarmalayıcılarında; diğer bütün modüllerde `#![forbid(unsafe_code)]`.
 - **Kancalar hiç beklemez:** klavye/fare kancaları ana iş parçacığında çalışır; başka programı bekleyebilecek her iş işçi iş parçacığına gider. Ayar penceresi kendi iş parçacığında, yalnızca açıkken yaşar.
 - **Az bellek:** fare kancası yalnızca gerektiğinde takılır; COM ses, menüler ve ayar penceresi ihtiyaç anında yüklenir; `ole32` gecikmeli yüklenir; dil dosyaları yalnızca gerekirse okunur.
-- **Saf mantık ayrı ve testli:** yapışma, Aero, boyutlandırma, eylem ayrıştırma, bölgeler, tekerlek hesapları (153 birim testi).
+- **Saf mantık ayrı ve testli:** yapışma, Aero, boyutlandırma, eylem ayrıştırma, bölgeler, tekerlek hesapları (155 birim testi).
 
 ## Ölçümler (Windows 11, x64)
 
@@ -74,4 +82,4 @@ Canlı testler (34 kontrol, hepsi geçti): taşıma, boyutlandırma, Aero ve ger
 
 ## Lisans
 
-GPL-3.0, AltSnap'ten türetildiği için ([LICENSE.txt](LICENSE.txt)). Simgeler ve dil dosyası biçimi AltSnap'ten alındı.
+GPL-3.0, AltSnap'ten türetildiği için ([LICENSE.txt](LICENSE.txt)). Simgeler, çeviriler (birkaç düzeltme ve eklemeyle) ve dil dosyası biçimi AltSnap'ten alındı; çevirmenler Ayarlar > Hakkında sayfasında.
